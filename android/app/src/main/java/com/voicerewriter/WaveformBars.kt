@@ -43,7 +43,12 @@ class WaveformBars(
         reset()
     }
 
-    /** Back to the resting shape, drawn and targeted, with nothing left in flight. */
+    /**
+     * Back to the resting shape, drawn and targeted, with nothing left in flight.
+     *
+     * This is the one deliberately instant move: the pill should open already in its resting
+     * pose. Easing here would show the bars drifting in from wherever the last take left them.
+     */
     fun reset() {
         for (i in 0 until count) {
             target[i] = REST[i % REST.size]
