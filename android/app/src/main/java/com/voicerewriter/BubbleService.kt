@@ -8,6 +8,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
@@ -143,7 +144,7 @@ class BubbleService : Service() {
     override fun onCreate() {
         super.onCreate()
         try {
-            startForeground(NOTIF_ID, buildNotification())
+            startForegroundTyped(withMic = false)
         } catch (e: Exception) {
             android.util.Log.e("BubbleService", "startForeground failed", e)
         }
@@ -319,7 +320,9 @@ class BubbleService : Service() {
                 longFired = true
                 holdingToTalk = true
                 hapticHeld() // a heavier beat than a tap: you are holding, and release will send
-                launchRewrite(Defaults.MODE_DICTATE, autoRecord = true, pushToTalk = true)
+                if (!dictation.start(pushToTalk = true)) {
+                    launchRewrite(Defaults.MODE_DICTATE, autoRecord = true, pushToTalk = true)
+                }
             }
         }
 
@@ -600,6 +603,50 @@ class BubbleService : Service() {
         railRight?.visibility = View.GONE
     }
 
+    /** Lazily created: holds a DictationController, which loads nothing until a take starts. */
+    private val dictationLazy = lazy { BubbleDictation(this) }
+    private val dictation by dictationLazy
+
+    /**
+     * The manifest declares `specialUse|microphone`, and an untyped startForeground would claim
+     * both. Claiming the microphone at boot (a background start) throws on Android 14+, so the
+     * bubble starts as specialUse only and adds the microphone for the length of a take.
+     */
+    private fun startForegroundTyped(withMic: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            if (withMic) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            startForeground(NOTIF_ID, buildNotification(), type)
+        } else {
+            startForeground(NOTIF_ID, buildNotification())
+        }
+    }
+
+    /**
+     * Add the microphone type so this service may record. Allowed while the bubble is on
+     * screen: a visible overlay window counts the app as visible. False if Android refuses,
+     * or on versions before 14, where this path isn't used.
+     */
+    fun addMicType(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+        if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return false
+        return try {
+            startForegroundTyped(withMic = true)
+            true
+        } catch (e: Exception) {
+            android.util.Log.w("BubbleService", "microphone FGS type refused", e)
+            false
+        }
+    }
+
+    /** Back to specialUse only, once the take is delivered. */
+    fun dropMicType() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        runCatching { startForegroundTyped(withMic = false) }
+    }
+
     private fun onTap() {
         val stop = recordingStopper
         if (stop != null) {
@@ -607,7 +654,7 @@ class BubbleService : Service() {
             mainHandler.post(stop) // stop the in-progress recording
         } else {
             hapticStart()
-            launchRewrite(Defaults.MODE_DICTATE)
+            if (!dictation.start(pushToTalk = false)) launchRewrite(Defaults.MODE_DICTATE)
         }
     }
 
@@ -857,6 +904,7 @@ class BubbleService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (dictationLazy.isInitialized()) runCatching { dictation.release() }
         morph?.cancel()
         morph = null
         mainHandler.removeCallbacksAndMessages(null)
