@@ -75,9 +75,9 @@ data class Settings(
     val bubbleOnlyOnFields: Boolean = true, // show the bubble only while a text field is focused (needs accessibility)
     val hasCompletedOnboarding: Boolean = false, // first-run onboarding shown once; re-launchable from Settings
     // Experimental: Parakeet vocab-bias via sherpa hotwords + modified_beam_search. Off by
-    // default — that decode path has an open upstream bug (k2-fsa/sherpa-onnx#3267) that
-    // hallucinates or returns empty text on ~20% of NeMo-TDT requests; greedy_search (used
-    // otherwise) is unaffected. See LocalParakeetStt for the full story.
+    // default until it has been tried on real dictation. The upstream bug that kept it off
+    // (k2-fsa/sherpa-onnx#3267, hallucinated or empty text on NeMo-TDT) is fixed in the
+    // vendored 2.0.4. See LocalParakeetStt for the full story.
     val parakeetHotwordsExperimental: Boolean = false,
 ) {
     /**

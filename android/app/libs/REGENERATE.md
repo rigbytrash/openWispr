@@ -1,6 +1,6 @@
 # Vendored sherpa-onnx AAR — how to (re)fetch
 
-`sherpa-onnx-static-link-onnxruntime-1.13.3.aar` (~37MB) is gitignored (a regenerable
+`sherpa-onnx-static-link-onnxruntime-2.0.4.aar` (~42MB) is gitignored (a regenerable
 prebuilt binary). It provides the on-device Parakeet/Moonshine STT runtime (sherpa-onnx
 + a statically-linked onnxruntime, so it does **not** ship a separate `libonnxruntime.so`
 and therefore does not collide with the `com.microsoft.onnxruntime` AAR used by Silero VAD).
@@ -10,10 +10,10 @@ To fetch it:
 
 ```sh
 cd android
-gh api repos/k2-fsa/sherpa-onnx/releases/tags/v1.13.3 \
-  --jq '.assets[] | select(.name=="sherpa-onnx-static-link-onnxruntime-1.13.3.aar") | .url' \
+gh api repos/k2-fsa/sherpa-onnx/releases/tags/v2.0.4 \
+  --jq '.assets[] | select(.name=="sherpa-onnx-static-link-onnxruntime-2.0.4.aar") | .url' \
   | xargs -I{} curl -sL -H "Accept: application/octet-stream" {} \
-      -o app/libs/sherpa-onnx-static-link-onnxruntime-1.13.3.aar
+      -o app/libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar
 ```
 
 `settings.gradle.kts` exposes `app/libs` as a `flatDir` repo and `app/build.gradle.kts`

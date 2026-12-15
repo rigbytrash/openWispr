@@ -38,8 +38,8 @@ jobs:
         working-directory: android
         run: |
           mkdir -p app/libs
-          curl -fSL --retry 3 -o app/libs/sherpa-onnx-static-link-onnxruntime-1.13.3.aar \
-            https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.3/sherpa-onnx-static-link-onnxruntime-1.13.3.aar
+          curl -fSL --retry 3 -o app/libs/sherpa-onnx-static-link-onnxruntime-2.0.4.aar \
+            https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar
 
       - name: Decode release keystore
         env:

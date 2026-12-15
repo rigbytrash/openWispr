@@ -30,13 +30,14 @@ import kotlinx.coroutines.withContext
  * SentencePiece tokenizer and verified token-for-token against the shipped tokens.txt).
  *
  * That's necessary but not sufficient: hotwords also require switching decodingMethod from
- * "greedy_search" to "modified_beam_search", and that decode path has an **open upstream bug**
- * on NeMo-TDT models (k2-fsa/sherpa-onnx#3267) — roughly 1 in 5 requests come back as a
- * hallucinated "Yeah." or empty text, vs. greedy_search which is unaffected. So this is gated
- * behind [Settings.parakeetHotwordsExperimental] (off by default) rather than replacing greedy
- * decoding outright. Do not default it on until that upstream issue is resolved and this has
- * been eval'd against real dictation audio — the failure mode is silent (wrong/blank text), not
- * a crash, which is worse.
+ * "greedy_search" to "modified_beam_search". On NeMo-TDT models that path used to return a
+ * hallucinated "Yeah." or empty text on roughly 1 in 5 requests (k2-fsa/sherpa-onnx#3267). The
+ * fix (k2-fsa/sherpa-onnx#4084) first shipped in 2.0.2; on the vendored 2.0.4, 500 LibriSpeech
+ * test-clean clips gave no empty or collapsed output with or without hotwords, a hotword list
+ * of words greedy had missed recovered about half of them, and 49 unrelated hotwords were
+ * never inserted. This stays gated behind [Settings.parakeetHotwordsExperimental] (off by
+ * default) until it has been tried on real dictation audio — LibriSpeech is read speech, and
+ * the failure mode is silent (wrong/blank text), not a crash.
  */
 object LocalParakeetStt {
 

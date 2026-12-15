@@ -130,5 +130,5 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     // On-device Parakeet/Moonshine STT (transducer). Vendored static-link AAR (onnxruntime baked
     // into libsherpa-onnx-jni.so, so no libonnxruntime.so collision with the VAD ORT above).
-    implementation(group = "", name = "sherpa-onnx-static-link-onnxruntime-1.13.3", ext = "aar")
+    implementation(group = "", name = "sherpa-onnx-static-link-onnxruntime-2.0.4", ext = "aar")
 }
