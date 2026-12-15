@@ -98,6 +98,8 @@ internal class InferenceEngineImpl private constructor(
     private external fun processSystemPrompt(systemPrompt: String): Int
 
     @FastNative
+    private external fun rewindToSystemPrompt(): Int
+
     private external fun processUserPrompt(userPrompt: String, predictLength: Int): Int
 
     @FastNative
@@ -114,6 +116,9 @@ internal class InferenceEngineImpl private constructor(
     override val state: StateFlow<InferenceEngine.State> = _state.asStateFlow()
 
     private var _readyForSystemPrompt = false
+
+    /** The system prompt currently decoded into the context, if any. */
+    private var _currentSystemPrompt: String? = null
     @Volatile
     private var _cancelGeneration = false
 
@@ -163,6 +168,7 @@ internal class InferenceEngineImpl private constructor(
 
                 Log.i(TAG, "Loading model... \n$pathToModel")
                 _readyForSystemPrompt = false
+                _currentSystemPrompt = null
                 _state.value = InferenceEngine.State.LoadingModel
                 load(pathToModel).let {
                     // TODO-han.yin: find a better way to pass other error codes
@@ -207,8 +213,33 @@ internal class InferenceEngineImpl private constructor(
                     }
                 }
             }
+            _currentSystemPrompt = prompt
             Log.i(TAG, "System prompt processed! Awaiting user prompt...")
             _state.value = InferenceEngine.State.ModelReady
+        }
+
+    override suspend fun resetConversation(systemPrompt: String) =
+        withContext(llamaDispatcher) {
+            require(systemPrompt.isNotBlank()) { "Cannot process empty system prompt!" }
+            check(_state.value is InferenceEngine.State.ModelReady) {
+                "Cannot reset conversation in ${_state.value.javaClass.simpleName}!"
+            }
+            _readyForSystemPrompt = false
+            _cancelGeneration = false
+            _state.value = InferenceEngine.State.ProcessingSystemPrompt
+            val result = if (systemPrompt == _currentSystemPrompt) {
+                rewindToSystemPrompt()
+            } else {
+                processSystemPrompt(systemPrompt).also { if (it == 0) _currentSystemPrompt = systemPrompt }
+            }
+            // The model is still loaded either way. On failure stay ModelReady (not Error) so the
+            // caller's cleanUp() really unloads it before reloading; clearing an Error state
+            // would skip unload() and leak the old weights under a new load.
+            _state.value = InferenceEngine.State.ModelReady
+            if (result != 0) {
+                _currentSystemPrompt = null
+                throw RuntimeException("Failed to reset conversation: $result")
+            }
         }
 
     /**
@@ -285,6 +316,7 @@ internal class InferenceEngineImpl private constructor(
                 is InferenceEngine.State.ModelReady -> {
                     Log.i(TAG, "Unloading model and free resources...")
                     _readyForSystemPrompt = false
+                    _currentSystemPrompt = null
                     _state.value = InferenceEngine.State.UnloadingModel
 
                     unload()

@@ -14,16 +14,22 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * On-device LLM rewrite via llama.cpp (vendored `:llm` / ARM aichat). Each rewrite
- * loads the model fresh, sets the system prompt, and streams tokens. Same role as
- * the cloud path in [RewriteEngine] — picked by the LLM provider.
+ * On-device LLM rewrite via llama.cpp (vendored `:llm` / ARM aichat). Same role as the cloud
+ * path in [RewriteEngine] — picked by the LLM provider.
  *
- * We reload per call on purpose: the native engine accumulates chat history, but a
- * rewrite must be independent of previous ones. A mutex serializes the lifecycle.
+ * Every rewrite must be independent of the previous ones, and the native engine accumulates
+ * chat history. That used to be handled by unloading and reloading the whole model on every
+ * call (~400MB of weights) and re-decoding the system prompt. Now the model stays loaded and
+ * [InferenceEngine.resetConversation] rewinds the context to just after the system prompt,
+ * which is the same state a fresh load produces. A different model file still reloads, and a
+ * different system prompt (another app category) is decoded in place. A mutex serializes it.
  */
 object LocalLlmEngine {
 
     private val mutex = Mutex()
+
+    /** Model file currently loaded into the engine, so a model switch still reloads. */
+    private var loadedPath: String? = null
 
     /** Cap output to roughly the input size so a looping model can't ramble. */
     private fun predictLengthFor(text: String): Int {
@@ -59,13 +65,25 @@ object LocalLlmEngine {
 
         mutex.withLock {
             awaitReady(engine)
-            // Fresh load every time → independent rewrites + known-good engine state.
-            if (engine.state.value is InferenceEngine.State.ModelReady) {
-                engine.cleanUp()
-                awaitInitialized(engine)
+            val path = file.absolutePath
+            val t0 = System.nanoTime()
+            // Reuse the loaded model when we can; any failure there falls back to the old path.
+            val reused = engine.state.value is InferenceEngine.State.ModelReady && loadedPath == path &&
+                runCatching { engine.resetConversation(system) }
+                    .onFailure { Log.w("LocalLlmEngine", "rewind failed, reloading", it) }
+                    .isSuccess
+            if (!reused) {
+                loadedPath = null
+                val st = engine.state.value
+                if (st is InferenceEngine.State.ModelReady || st is InferenceEngine.State.Error) {
+                    engine.cleanUp() // unloads, or clears a failed rewind's error state
+                    awaitInitialized(engine)
+                }
+                engine.loadModel(path)
+                engine.setSystemPrompt(system) // must be right after load
+                loadedPath = path
             }
-            engine.loadModel(file.absolutePath)
-            engine.setSystemPrompt(system) // must be right after load
+            Log.i("LocalLlmEngine", "prepare=${(System.nanoTime() - t0) / 1_000_000}ms reused=$reused")
         }
 
         Log.i("LocalLlmEngine", "model=${settings.model} userLen=${user.length} userTail='${user.takeLast(160)}'")

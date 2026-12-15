@@ -360,6 +360,7 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
     // Reset long-term & short-term states
     reset_long_term_states();
     reset_short_term_states();
+    common_sampler_reset(g_sampler); // a no-op right after load; matters when re-prompting a loaded model
 
     // Obtain system prompt from JEnv
     const auto *system_prompt = env->GetStringUTFChars(jsystem_prompt, nullptr);
@@ -396,6 +397,33 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_processSystemPrompt(
 
     // Update position
     system_prompt_position = current_position = (int) system_tokens.size();
+    return 0;
+}
+
+/**
+ * Drop everything after the system prompt: the KV cache past [system_prompt_position], every
+ * chat message but the system one, and the sampler's token history. Leaves the context exactly
+ * as it was right after processSystemPrompt, so the next user prompt runs as if the model had
+ * been freshly loaded, without reloading the weights or re-decoding the system prompt.
+ *
+ * Shifting only ever discards tokens *after* the system prompt, so its cache entries are intact.
+ */
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_arm_aichat_internal_InferenceEngineImpl_rewindToSystemPrompt(JNIEnv * /*env*/, jobject /*unused*/) {
+    if (system_prompt_position <= 0) return 1;
+    // Can fail only for models whose memory can't drop a partial sequence (recurrent ones);
+    // the caller falls back to a full reload.
+    if (!llama_memory_seq_rm(llama_get_memory(g_context), 0, system_prompt_position, -1)) return 2;
+    current_position = system_prompt_position;
+    const bool has_chat_template = common_chat_templates_was_explicit(g_chat_templates.get());
+    if (has_chat_template && !chat_msgs.empty()) {
+        chat_msgs.resize(1); // the system message
+    } else {
+        chat_msgs.clear();
+    }
+    reset_short_term_states();
+    common_sampler_reset(g_sampler);
     return 0;
 }
 
